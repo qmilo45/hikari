@@ -6166,8 +6166,38 @@
   // actually be landed on is decided separately in spinWheel() via each
   // wedge's own interval, so the bonus payout logic is unaffected by this
   // always-visible layout.
+  // Urutan tampilan wedge: mapel Mandarin sengaja diselang-seling dengan mapel
+  // lain supaya roda tidak terlihat "penuh merah" di satu sisi.
+  var WHEEL_VISUAL_ORDER = ['maths','mandarin','matematikaPecahan','toefl','mandarinHanzi','matematika','english','mandarinPercakapan','matematikaKhusus'];
+
+  // Peluang jatuh dibagi RATA per kelompok mapel (bukan per modul), supaya
+  // 3 modul Mandarin tidak mendapat jatah 3x lipat dibanding mapel lain.
+  var WHEEL_GROUPS = {
+    matematika: ['maths','matematika','matematikaKhusus','matematikaPecahan'],
+    inggris:    ['toefl','english'],
+    mandarin:   ['mandarin','mandarinHanzi','mandarinPercakapan']
+  };
+  // Ambil 1 kelompok dari "kantong" kelompok (tiap kelompok sekali per putaran),
+  // lalu ambil 1 mapel dari kelompok itu yang belum keluar di siklus ini.
+  function pickBalancedSubject(){
+    var groupIds = Object.keys(WHEEL_GROUPS);
+    if (!Array.isArray(state.wheelGroupBag)) state.wheelGroupBag = [];
+    state.wheelGroupBag = state.wheelGroupBag.filter(function(g){ return WHEEL_GROUPS[g]; });
+    if (!state.wheelGroupBag.length) state.wheelGroupBag = groupIds.slice();
+    var gi = Math.floor(Math.random() * state.wheelGroupBag.length);
+    var gid = state.wheelGroupBag.splice(gi, 1)[0];
+    var members = WHEEL_GROUPS[gid].filter(function(id){ return MODULES[id]; });
+    var cand = members.filter(function(id){ return state.wheelCycleRemaining.indexOf(id) !== -1; });
+    if (!cand.length){
+      // semua mapel di kelompok ini sudah keluar: isi ulang khusus kelompok ini
+      members.forEach(function(id){ if (state.wheelCycleRemaining.indexOf(id) === -1) state.wheelCycleRemaining.push(id); });
+      cand = members;
+    }
+    return cand[Math.floor(Math.random() * cand.length)];
+  }
+
   function buildFullSegmentList(){
-    var segs = MODULE_ORDER.map(function(id){
+    var segs = WHEEL_VISUAL_ORDER.filter(function(id){ return MODULES[id]; }).map(function(id){
       var mod = MODULES[id];
       return { kind:'subject', id: id, name: mod.wheelLabel || mod.name, icon: mod.icon, color: mod.color };
     });
@@ -6250,15 +6280,21 @@
     if (!Array.isArray(state.wheelCycleRemaining) || !state.wheelCycleRemaining.length){
       state.wheelCycleRemaining = MODULE_ORDER.slice();
     }
-    var eligibleIdx = [];
-    wheelSegments.forEach(function(s, i){
-      if (s.kind === 'subject' && state.wheelCycleRemaining.indexOf(s.id) !== -1) eligibleIdx.push(i);
-      else if (s.kind === 'bonus' && activeBonuses.some(function(b){ return b.id === s.id; })) eligibleIdx.push(i);
-    });
-
     var n = wheelSegments.length;
     var seg = 360 / n;
-    var idx = eligibleIdx[Math.floor(Math.random() * eligibleIdx.length)];
+    var bonusIdxs = [];
+    wheelSegments.forEach(function(s, i){
+      if (s.kind === 'bonus' && activeBonuses.some(function(b){ return b.id === s.id; })) bonusIdxs.push(i);
+    });
+    var idx;
+    var pBonus = bonusIdxs.length / (state.wheelCycleRemaining.length + bonusIdxs.length);
+    if (bonusIdxs.length && Math.random() < pBonus){
+      idx = bonusIdxs[Math.floor(Math.random() * bonusIdxs.length)];
+    } else {
+      var pickedId = pickBalancedSubject();
+      idx = 0;
+      wheelSegments.forEach(function(s, i){ if (s.kind === 'subject' && s.id === pickedId) idx = i; });
+    }
     var winner = wheelSegments[idx];
     var center = idx * seg + seg / 2;
 
